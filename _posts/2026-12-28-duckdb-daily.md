@@ -3,6 +3,7 @@ title: "DuckDB 日报 · 2026-12-28：字典向量内存、聚合调度与扫描
 date: 2026-12-28 12:00:00 +0800
 description: "位置连接、空右表短路及 JSON 推断修复合入主线；新的字典字符串复制、顺序聚合内存预算、远程文件枚举和 HTTP 指标提案值得关注。"
 coverage_date: "2026-12-28"
+updated_at: 2026-12-29T08:59:00+08:00
 ---
 
 覆盖窗口：北京时间 2026-12-28 00:00 至 2026-12-29 00:00（左闭右开），对应 UTC 12 月 27 日 16:00 至 12 月 28 日 16:00。核查时间：北京时间 12 月 29 日 08:57–08:59。下文的当前状态以核查时为准，截点之后的更新另行标明。
@@ -33,7 +34,7 @@ coverage_date: "2026-12-28"
 ### 新建或有实质进展（当前 open）
 
 - **[#30953 ColumnDataCollection 仅复制被引用的 VARCHAR 字典项](https://github.com/duckdb/duckdb/pull/30953) · p1p1bear，18:05 新建。** 对无法共享的字典，通过选择向量确定实际引用的字符串，避免每个缓冲块重复复制整个字典。作者报告同一 Parquet 字典重写场景缓冲量约 199.4 MB→6.3 MB（约 31.6 倍缩减），64 MiB 字节限制下原三组变为一组，双向 EXCEPT ALL 一致；这是特定输入的缓冲字节，不是通用速度倍数。窗内[首轮复审](https://github.com/duckdb/duckdb/pull/30953#pullrequestreview-6531422412)无阻塞；截点后复审指出短字符串额外 CPU 开销最高约 6%，尚待权衡。
-- **[#30985 顺序哈希聚合按调度 worker 数计算内存](https://github.com/duckdb/duckdb/pull/30985) · Gopal3746，23:52 新建。** 当实际只有一个 sink worker，却按四线程分割内存可能造成多余的 spill。提案限定单生产者等适用条件。截点后作者更新报告 macOS ARM64、3000 万行、150 万组、63 个条件聚合，49.73s→7.57s、峰值临时磁盘约 20.8 GiB→0（原文 20,804 MiB）；近唯一键负载反而 0.379→0.641s。截点后[首轮审查](https://github.com/duckdb/duckdb/pull/30985#pullrequestreview-6536777171)提出并行上游退化和内存问题，作者随后调整并补测试；核查时未确认最新 head 已通过复审，不能泛化成所有 GROUP BY 加速。
+- **[#30985 顺序哈希聚合按调度 worker 数计算内存](https://github.com/duckdb/duckdb/pull/30985) · Gopal3746，23:52 新建。** 当实际只有一个 sink worker，却按四线程分割内存可能造成多余的 spill。提案限定单生产者等适用条件。截点后作者更新报告 macOS ARM64、3000 万行、150 万组、63 个条件聚合，49.73s→7.57s、峰值临时磁盘20,804 MiB→0（约 20.3 GiB）；近唯一键负载反而 0.379→0.641s。截点后[首轮审查](https://github.com/duckdb/duckdb/pull/30985#pullrequestreview-6536777171)提出并行上游退化和内存问题，作者随后调整并补测试；核查时未确认最新 head 已通过复审，不能泛化成所有 GROUP BY 加速。
 - **[#30947 远程文件枚举跳过冗余存在性检查](https://github.com/duckdb/duckdb/pull/30947) · ak-workit，06:12 新建。** read_blob/read_text 的 glob 若已有文件大小，纯文件名或计数查询可省略逐文件存在性请求；本地 moto 模拟 500 个对象的 HEAD 由 500→0，非内容 GET 的优化。14:54 [同 head 复审](https://github.com/duckdb/duckdb/pull/30947#pullrequestreview-6526944401)无发现；已列出但后来被删除或不可读取的对象仍可能出现在枚举结果中，真实 S3/Azure 未测。
 - **[#30961 统一 HTTP 请求指标](https://github.com/duckdb/duckdb/pull/30961) · HendrikLambert，22:13 新建。** 将每次请求的持续时间、首字节延迟与响应体字节数集中管理，区分未知和实测零，独立于日志开关；httpfs 的吞吐估计会影响 Parquet 远程读取合并决策。截点后复审无发现，但未构建、运行新的 httpfs 测试，仍是提案。
 - **[#30983 异步线程池首次提交时启动](https://github.com/duckdb/duckdb/pull/30983) · smvv，23:43 新建。** 作者在 ARM64 Release 简单查询后观察到线程数 90→18；200 个 SQL case 的 CPU 中位时间 18.68→17.23s，但 wall time 13.51→13.98s。截点后复审提出空闲内存回收和单线程环境问题；不是已合入的启动优化。
@@ -54,3 +55,5 @@ coverage_date: "2026-12-28"
 ## 覆盖与限制
 
 GitHub 搜索识别窗口内新建 38 个、合并 30 个 PR；按两段查询得到当前 updated_at 落在窗口内的 101 个 PR（与新建和合并有重叠，不涵盖截点后再次更新的全部历史事件）。重点 PR 独立确认当前状态及关键讨论时间；未运行这些 PR 的本地基准或 CI，引用性能由原作者或审查报告提供。未发现本期官网新博客；main 合并不等于已进入稳定发行版。
+
+更正：顺序哈希聚合的临时磁盘峰值以作者原始 MiB 为准，修正 GiB 换算。
