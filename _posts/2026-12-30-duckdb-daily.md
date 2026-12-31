@@ -3,6 +3,7 @@ title: "DuckDB 日报 · 2026-12-30：异步线程按需扩容合并，批量写
 date: 2026-12-30 12:00:00 +0800
 description: "异步线程池按需扩容、向量 NULL 检查和写文件关闭错误处理进入 main；批量 INSERT 尾部合并、字典字符串物化及 Iceberg 元数据扫描仍在评审。"
 coverage_date: "2026-12-30"
+updated_at: 2026-12-31T09:04:00+08:00
 ---
 
 **覆盖窗口：** 北京时间 12 月 30 日 00:00 至 12 月 31 日 00:00（左闭右开）；UTC 2026-12-29 16:00 至 2026-12-30 16:00。实际核查时间为 12 月 31 日 09:02 左右（北京时间）。以下状态截至核查时，窗口后的评审另行标注。
@@ -35,7 +36,7 @@ coverage_date: "2026-12-30"
 - [#31041](https://github.com/duckdb/duckdb/pull/31041) · artjomPlaunov，12 月 30 日 05:56 新建，**open**。与 [#30854](https://github.com/duckdb/duckdb/pull/30854) 目标相同，但在 binder 区分真正赋值列与 RETURNING 列，使未改动索引列的普通 UPDATE 尽可能原地执行。作者 200 万行主键表的特定 UPDATE RETURNING 为 4.96→0.08s。当天 [评审](https://github.com/duckdb/duckdb/pull/31041#pullrequestreview-6555004446)指出旧版计划兼容阻塞，作者随后更新；窗口后 [复评](https://github.com/duckdb/duckdb/pull/31041#pullrequestreview-6563249622)确认旧版拒绝新计划、无阻塞，但既有原地更新在触发器、INTERVAL 和共享事务下的问题依旧。生成列、UPDATE FROM 等不属于该快速路径。
 - [#31047](https://github.com/duckdb/duckdb/pull/31047) · Liuzw1998，12 月 30 日 10:14 新建，**open**。ColumnDataCollection 将字典字符串物化成平坦行时，由逐输出行修改指针变成每个非内联字典项处理一次后 gather。作者 Intel Xeon 单核、2048 行 Append 微基准：10 项字典、9 项被引用、256B 字符串约 6.066→1.906µs；800 项字典只引用 8 项为 17.660→13.642µs；短内联字符串没有类似收益。[同日 20:49 复评](https://github.com/duckdb/duckdb/pull/31047#pullrequestreview-6560405334)无发现，ARM64 测量支持重复长字符串场景。这不是全查询提速。
 - [#31064](https://github.com/duckdb/duckdb/pull/31064)、[#31057](https://github.com/duckdb/duckdb/pull/31057) · dentiny，12 月 30 日 20:34 / 17:14 新建，**open**。分别让 broadcast exchange 在 Shared Spool 路径直接 append、默认启用 chunk pool。前者作者 20 万行 LIST/VARCHAR CTE 单线程 11.224→8.346ms，窗口后[评审](https://github.com/duckdb/duckdb/pull/31064#pullrequestreview-6564361544)有小向量测试阻塞；后者[窗口内评审](https://github.com/duckdb/duckdb/pull/31057#pullrequestreview-6560443279)发现某场景峰值内存增加 39%，需注意缓存与吞吐的权衡。
-- [#31053](https://github.com/duckdb/duckdb/pull/31053)、[#31052](https://github.com/duckdb/duckdb/pull/31052)、[#31055](https://github.com/duckdb/duckdb/pull/31055) · dentiny，12 月 30 日 14:39 / 14:23 / 16:25 新建，**open**。分别简化复合 ART key 拼接/比较、传递原始 row_t、在索引不可扫描时提前退出并延迟申请 row-ID 缓冲。#31053 作者 12 列主键、15 万行插入 69.482→48.996ms；[当天评审](https://github.com/duckdb/duckdb/pull/31053#pullrequestreview-6559879244)实测 6–8% 改善并指出某类 NULL 主键分量场景退化约 18%。现阶段应视为局部提案，并非 ART 全面加速。
+- [#31053](https://github.com/duckdb/duckdb/pull/31053)、[#31052](https://github.com/duckdb/duckdb/pull/31052)、[#31055](https://github.com/duckdb/duckdb/pull/31055) · dentiny，12 月 30 日 14:39 / 14:23 / 16:25 新建，**open**。分别简化复合 ART key 拼接/比较、传递原始 row_t、在索引不可扫描时提前退出并延迟申请 row-ID 缓冲。#31053 作者 12 列主键、15 万行插入 69.482→48.996ms；[当天评审](https://github.com/duckdb/duckdb/pull/31053#pullrequestreview-6559879244)实测 6–8% 改善并指出八列索引的首列全为 NULL 时插入退化约 18%。现阶段应视为局部提案，并非 ART 全面加速。
 
 ### 远端文件读取、优化器与可靠性
 
@@ -54,6 +55,10 @@ coverage_date: "2026-12-30"
 ## 方向观察（推测）
 
 今天的主线仍是减少重复物化和不必要的资源占用：常驻异步 worker、按位图检查 NULL、字典字符串 gather、尾批次并行合并，以及基于元数据延迟打开远端文件。对于大批量写入与远端数据湖查询，它们分别瞄准计算、内存和请求数三类瓶颈。需要留意的是：尾批次优化的生命周期及锁语义、回滚与旧版兼容性仍需验证；缓存、并行与资源保留策略也可能在不同负载上产生反向效果。本观察基于这些公开 PR，并非官方路线图。
+
+## 更正
+
+#31053 评审中的 NULL 退化针对普通复合索引键，而非允许 NULL 的主键。
 
 ## 覆盖与限制
 
